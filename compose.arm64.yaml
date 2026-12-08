@@ -1,0 +1,12 @@
+services:
+  anifeed:
+    image: ghcr.io/582856/anifeed:0.3.13
+    platform: linux/arm64
+    container_name: anifeed
+    restart: unless-stopped
+    ports:
+      - "8115:8115"
+    volumes:
+      - ./data:/data
+    environment:
+      TZ: Asia/Shanghai
