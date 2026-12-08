@@ -1,25 +1,23 @@
-name: Docker Publish
+name: Docker Publish ARM64
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Image tag, e.g. 0.3.9"
+        description: "Image tag, e.g. 0.3.13"
         required: true
-        default: "0.3.9"
+        default: "0.3.13"
 
 permissions:
   contents: read
   packages: write
 
 env:
-  IMAGE: ghcr.io/huohen92/anifeed
-  DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-  DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+  IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
 
@@ -32,28 +30,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push GHCR
+      - name: Build and push ARM64 image
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
+          platforms: linux/arm64
           push: true
           build-args: |
             ANIFEED_VERSION=${{ inputs.tag }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
           tags: |
             ${{ env.IMAGE }}:${{ inputs.tag }}
             ${{ env.IMAGE }}:latest
 
-      - name: Login Docker Hub
-        if: ${{ env.DOCKERHUB_USERNAME != '' }}
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Mirror to Docker Hub
-        if: ${{ env.DOCKERHUB_USERNAME != '' }}
+      - name: Verify ARM64 image starts
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          docker buildx imagetools create \
-            -t huohen92/anifeed:${{ inputs.tag }} \
-            -t huohen92/anifeed:latest \
-            ${{ env.IMAGE }}:${{ inputs.tag }}
+          docker run -d --name anifeed-smoke -p 127.0.0.1:8115:8115 "${IMAGE}@${IMAGE_DIGEST}"
+          trap 'docker logs anifeed-smoke; docker rm -f anifeed-smoke' EXIT
+          curl --fail --retry 12 --retry-delay 5 --retry-connrefused http://127.0.0.1:8115/ -o /dev/null
